@@ -1,4 +1,5 @@
-from datetime import datetime, timezone
+
+from datetime import datetime, timedelta, timezone
 
 from backend.app.models.evidence import Evidence
 from backend.app.services.evidence_quality import EvidenceQualityService
@@ -109,3 +110,51 @@ def test_empty_content_gets_low_completeness_score():
     )
 
     assert quality.completeness_score == 0.5
+
+
+def test_naive_evidence_timestamp_is_interpreted_as_utc():
+    evidence = build_evidence(
+        observed_at=datetime(2026, 9, 20),
+    )
+
+    quality = EvidenceQualityService().evaluate(
+        evidence,
+        as_of=AS_OF,
+    )
+
+    assert quality.temporal_valid is True
+    assert quality.freshness_score == 1.0
+
+
+def test_naive_as_of_is_interpreted_as_utc():
+    evidence = build_evidence()
+
+    quality = EvidenceQualityService().evaluate(
+        evidence,
+        as_of=datetime(2026, 9, 26),
+    )
+
+    assert quality.temporal_valid is True
+    assert quality.freshness_score == 1.0
+
+
+def test_non_utc_timestamp_is_normalized_before_comparison():
+    # 2026-09-26 02:00 at UTC+05:30 equals 2026-09-25 20:30 UTC.
+    evidence = build_evidence(
+        observed_at=datetime(
+            2026,
+            9,
+            26,
+            2,
+            0,
+            tzinfo=timezone(timedelta(hours=5, minutes=30)),
+        ),
+    )
+
+    quality = EvidenceQualityService().evaluate(
+        evidence,
+        as_of=AS_OF,
+    )
+
+    assert quality.temporal_valid is True
+    assert quality.freshness_score == 1.0

@@ -154,3 +154,147 @@ def test_reranker_rejects_unknown_evidence_ids():
             "Test query",
             [original],
         )
+
+
+def make_chunk_result(chunk_id=None, rank=1):
+    chunk_id = chunk_id or uuid4()
+
+    return RetrievalResult(
+        evidence=None,
+        document_chunk=SimpleNamespace(
+            id=chunk_id,
+            content=f"Document chunk content {rank}",
+        ),
+        score=0.035,
+        source="hybrid",
+        rank=rank,
+        raw_score=0.9,
+        vector_score=0.8,
+        lexical_score=0.7,
+    )
+
+
+def test_reranker_supports_document_chunks():
+    first = make_chunk_result(rank=1)
+    second = make_chunk_result(rank=2)
+
+    fake_ranker = FakeRanker(
+        [
+            f"document_chunk:{second.document_chunk.id}",
+            f"document_chunk:{first.document_chunk.id}",
+        ]
+    )
+
+    reranker = FlashRankReranker(ranker=fake_ranker)
+
+    results = reranker.rerank(
+        "What does the document say?",
+        [first, second],
+        top_k=2,
+    )
+
+    assert [
+        result.document_chunk.id for result in results
+    ] == [
+        second.document_chunk.id,
+        first.document_chunk.id,
+    ]
+
+    assert all(result.evidence is None for result in results)
+    assert [result.rank for result in results] == [1, 2]
+
+
+def test_reranker_supports_mixed_candidate_types():
+    evidence = make_result(rank=1)
+    chunk = make_chunk_result(rank=2)
+
+    fake_ranker = FakeRanker(
+        [
+            f"document_chunk:{chunk.document_chunk.id}",
+            f"evidence:{evidence.evidence.id}",
+        ]
+    )
+
+    reranker = FlashRankReranker(ranker=fake_ranker)
+
+    results = reranker.rerank(
+        "Find relevant information",
+        [evidence, chunk],
+        top_k=2,
+    )
+
+    assert results[0].document_chunk is chunk.document_chunk
+    assert results[0].evidence is None
+
+    assert results[1].evidence is evidence.evidence
+    assert results[1].document_chunk is None
+
+
+def test_reranker_uses_composite_candidate_ids():
+    shared_id = uuid4()
+
+    evidence = make_result(evidence_id=shared_id)
+    chunk = make_chunk_result(chunk_id=shared_id)
+
+    fake_ranker = FakeRanker(
+        [
+            f"document_chunk:{shared_id}",
+            f"evidence:{shared_id}",
+        ]
+    )
+
+    reranker = FlashRankReranker(ranker=fake_ranker)
+
+    results = reranker.rerank(
+        "Test query",
+        [evidence, chunk],
+        top_k=2,
+    )
+
+    assert results[0].candidate_type == "document_chunk"
+    assert results[1].candidate_type == "evidence"
+
+
+def test_reranker_preserves_document_chunk_metadata():
+    original = make_chunk_result(rank=1)
+
+    fake_ranker = FakeRanker(
+        [f"document_chunk:{original.document_chunk.id}"]
+    )
+
+    reranker = FlashRankReranker(ranker=fake_ranker)
+
+    results = reranker.rerank(
+        "Test query",
+        [original],
+        top_k=1,
+    )
+
+    reranked = results[0]
+
+    assert reranked.document_chunk is original.document_chunk
+    assert reranked.evidence is None
+    assert reranked.score == original.score
+    assert reranked.raw_score == original.raw_score
+    assert reranked.vector_score == original.vector_score
+    assert reranked.lexical_score == original.lexical_score
+    assert reranked.rerank_score == 1.0
+
+    assert original.source == "hybrid"
+    assert original.rank == 1
+    assert original.rerank_score is None
+
+
+def test_reranker_rejects_duplicate_candidate_identity():
+    shared_id = uuid4()
+
+    first = make_result(evidence_id=shared_id)
+    duplicate = make_result(evidence_id=shared_id)
+
+    reranker = FlashRankReranker(ranker=FakeRanker([]))
+
+    with pytest.raises(ValueError, match="Duplicate candidate ID"):
+        reranker.rerank(
+            "Test query",
+            [first, duplicate],
+        )

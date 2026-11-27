@@ -1,13 +1,14 @@
+
 from datetime import datetime
 from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
-from backend.app.core.time import utc_now
 
 from sqlalchemy import DateTime, Enum, ForeignKey, String, Text
 from sqlalchemy.dialects.postgresql import UUID as PostgreSQLUUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from backend.app.core.enums import ClaimStatus
+from backend.app.core.time import utc_now
 from backend.app.db.base import Base
 
 
@@ -63,7 +64,7 @@ class Claim(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
-        default=datetime.utcnow,
+        default=utc_now,
     )
 
     investigation: Mapped["Investigation"] = relationship(

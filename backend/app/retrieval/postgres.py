@@ -11,6 +11,12 @@ from backend.app.models.evidence import Evidence
 from backend.app.retrieval.models import RetrievalResult
 from backend.app.retrieval.service import EvidenceRetriever
 from backend.app.services.embedding_service import EmbeddingService
+from backend.app.core.enums import DocumentProcessingStatus
+from backend.app.models.document import Document
+from backend.app.models.document_chunk import DocumentChunk
+from backend.app.models.document_version import DocumentVersion
+from backend.app.models.investigation import Investigation
+from backend.app.models.investigation_document import InvestigationDocument
 
 def _normalize_duration_terms(text: str) -> str:
     """Normalize common equivalent duration expressions for lexical search."""
@@ -275,6 +281,181 @@ class PostgreSQLEvidenceRetriever(EvidenceRetriever):
         )
 
 
+    def retrieve_chunks_vector(
+        self,
+        investigation_id: UUID,
+        query: str,
+        *,
+        limit: int = 10,
+    ) -> list[RetrievalResult]:
+        """Retrieve investigation-linked document chunks using embeddings."""
+
+        if limit <= 0 or not query.strip():
+            return []
+
+        query_embedding = self.embedding_service.embed_query(query)
+
+        distance = DocumentChunk.embedding.cosine_distance(query_embedding)
+        similarity = 1 - distance
+
+        statement = (
+            select(DocumentChunk, similarity.label("similarity"))
+            .join(
+                DocumentVersion,
+                DocumentChunk.document_version_id == DocumentVersion.id,
+            )
+            .join(
+                InvestigationDocument,
+                InvestigationDocument.document_version_id
+                == DocumentVersion.id,
+            )
+            .join(
+                Investigation,
+                Investigation.id == InvestigationDocument.investigation_id,
+            )
+            .join(
+                Document,
+                Document.id == DocumentVersion.document_id,
+            )
+            .where(
+                Investigation.id == investigation_id,
+                Investigation.user_id.is_not(None),
+                Document.user_id == Investigation.user_id,
+                DocumentVersion.processing_status
+                == DocumentProcessingStatus.COMPLETED.value,
+                DocumentChunk.embedding.is_not(None),
+                distance <= self.similarity_threshold,
+            )
+            .order_by(distance, DocumentChunk.id)
+            .limit(limit)
+        )
+
+        rows = self.db.execute(statement).all()
+
+        return [
+            RetrievalResult(
+                evidence=None,
+                document_chunk=chunk,
+                score=float(score),
+                source="vector",
+                rank=rank,
+                raw_score=float(score),
+                vector_score=float(score),
+            )
+            for rank, (chunk, score) in enumerate(rows, start=1)
+        ]
+
+    def retrieve_chunks_lexical(
+        self,
+        investigation_id: UUID,
+        query: str,
+        *,
+        limit: int = 10,
+    ) -> list[RetrievalResult]:
+        """Retrieve investigation-linked document chunks using full-text search."""
+
+        if limit <= 0 or not query.strip():
+            return []
+
+        search_vector = func.to_tsvector(
+            "english",
+            func.coalesce(DocumentChunk.content, ""),
+        )
+
+        normalized_query = _normalize_duration_terms(query)
+
+        search_query = func.websearch_to_tsquery(
+            "english",
+            " OR ".join(normalized_query.split()),
+        )
+
+        lexical_score = func.ts_rank_cd(
+            search_vector,
+            search_query,
+        )
+
+        statement = (
+            select(DocumentChunk, lexical_score.label("score"))
+            .join(
+                DocumentVersion,
+                DocumentChunk.document_version_id == DocumentVersion.id,
+            )
+            .join(
+                InvestigationDocument,
+                InvestigationDocument.document_version_id
+                == DocumentVersion.id,
+            )
+            .join(
+                Investigation,
+                Investigation.id == InvestigationDocument.investigation_id,
+            )
+            .join(
+                Document,
+                Document.id == DocumentVersion.document_id,
+            )
+            .where(
+                Investigation.id == investigation_id,
+                Investigation.user_id.is_not(None),
+                Document.user_id == Investigation.user_id,
+                DocumentVersion.processing_status
+                == DocumentProcessingStatus.COMPLETED.value,
+                or_(
+                    search_vector.op("@@")(search_query),
+                    DocumentChunk.content.ilike(f"%{query}%"),
+                    DocumentChunk.content.ilike(f"%{normalized_query}%"),
+                ),
+            )
+            .order_by(lexical_score.desc(), DocumentChunk.id)
+            .limit(limit)
+        )
+
+        rows = self.db.execute(statement).all()
+
+        return [
+            RetrievalResult(
+                evidence=None,
+                document_chunk=chunk,
+                score=float(score),
+                source="lexical",
+                rank=rank,
+                raw_score=float(score),
+                lexical_score=float(score),
+            )
+            for rank, (chunk, score) in enumerate(rows, start=1)
+        ]
+
+    def retrieve_chunks_hybrid(
+        self,
+        investigation_id: UUID,
+        query: str,
+        *,
+        limit: int = 10,
+    ) -> list[RetrievalResult]:
+        """Retrieve document chunks using vector + lexical RRF."""
+
+        if limit <= 0 or not query.strip():
+            return []
+
+        vector_results = self.retrieve_chunks_vector(
+            investigation_id=investigation_id,
+            query=query,
+            limit=limit,
+        )
+
+        lexical_results = self.retrieve_chunks_lexical(
+            investigation_id=investigation_id,
+            query=query,
+            limit=limit,
+        )
+
+        return self._fuse_results(
+            vector_results,
+            lexical_results,
+            rrf_k=self.rrf_k,
+            limit=limit,
+        )
+
+
     @staticmethod
     def _fuse_results(
         vector_results: list[RetrievalResult],
@@ -283,44 +464,44 @@ class PostgreSQLEvidenceRetriever(EvidenceRetriever):
         rrf_k: int,
         limit: int,
     ) -> list[RetrievalResult]:
-        fused_scores: dict[UUID, float] = {}
-        evidence_by_id: dict[UUID, Evidence] = {}
+        fused_scores: dict[tuple[str, UUID], float] = {}
+        candidate_by_key: dict[tuple[str, UUID], RetrievalResult] = {}
 
-        vector_scores: dict[UUID, float] = {}
-        lexical_scores: dict[UUID, float] = {}
+        vector_scores: dict[tuple[str, UUID], float] = {}
+        lexical_scores: dict[tuple[str, UUID], float] = {}
 
-        vector_ranks: dict[UUID, int] = {}
-        lexical_ranks: dict[UUID, int] = {}
+        vector_ranks: dict[tuple[str, UUID], int] = {}
+        lexical_ranks: dict[tuple[str, UUID], int] = {}
 
         for result in vector_results:
-            evidence_id = result.evidence.id
-            evidence_by_id[evidence_id] = result.evidence
+            key = result.candidate_key
+            candidate_by_key[key] = result
 
-            vector_scores[evidence_id] = (
+            vector_scores[key] = (
                 result.raw_score
                 if result.raw_score is not None
                 else result.score
             )
-            vector_ranks[evidence_id] = result.rank
+            vector_ranks[key] = result.rank
 
-            fused_scores[evidence_id] = (
-                fused_scores.get(evidence_id, 0.0)
+            fused_scores[key] = (
+                fused_scores.get(key, 0.0)
                 + (1.0 / (rrf_k + result.rank))
             )
 
         for result in lexical_results:
-            evidence_id = result.evidence.id
-            evidence_by_id[evidence_id] = result.evidence
+            key = result.candidate_key
+            candidate_by_key[key] = result
 
-            lexical_scores[evidence_id] = (
+            lexical_scores[key] = (
                 result.raw_score
                 if result.raw_score is not None
                 else result.score
             )
-            lexical_ranks[evidence_id] = result.rank
+            lexical_ranks[key] = result.rank
 
-            fused_scores[evidence_id] = (
-                fused_scores.get(evidence_id, 0.0)
+            fused_scores[key] = (
+                fused_scores.get(key, 0.0)
                 + (1.0 / (rrf_k + result.rank))
             )
 
@@ -333,20 +514,28 @@ class PostgreSQLEvidenceRetriever(EvidenceRetriever):
             ),
         )
 
-        return [
-            RetrievalResult(
-                evidence=evidence_by_id[evidence_id],
-                score=score,
-                source="hybrid",
-                rank=rank,
-                vector_score=vector_scores.get(evidence_id),
-                lexical_score=lexical_scores.get(evidence_id),
+        fused_results: list[RetrievalResult] = []
+
+        for rank, (key, score) in enumerate(
+            ranked_results[:limit],
+            start=1,
+        ):
+            original = candidate_by_key[key]
+
+            fused_results.append(
+                RetrievalResult(
+                    evidence=original.evidence,
+                    document_chunk=original.document_chunk,
+                    score=score,
+                    source="hybrid",
+                    rank=rank,
+                    vector_score=vector_scores.get(key),
+                    lexical_score=lexical_scores.get(key),
+                )
             )
-            for rank, (evidence_id, score) in enumerate(
-                ranked_results[:limit],
-                start=1,
-            )
-        ]
+
+        return fused_results
+
 
 
     def retrieve_hybrid(

@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
-from sqlalchemy import DateTime, Enum, Float, ForeignKey, Text
+from sqlalchemy import DateTime, Enum, ForeignKey, Numeric, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from backend.app.core.enums import Verdict
@@ -57,7 +57,7 @@ class InvestigationResult(Base):
     )
 
     confidence: Mapped[float] = mapped_column(
-        Float,
+        Numeric(5, 4, asdecimal=False),
         nullable=False,
     )
 

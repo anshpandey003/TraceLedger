@@ -1,3 +1,4 @@
+
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
@@ -35,6 +36,14 @@ class EvidenceQualityService:
             completeness_score=self._completeness_score(evidence),
         )
 
+    @staticmethod
+    def _normalize_datetime(value: datetime) -> datetime:
+        """Treat naive datetimes as UTC and normalize aware values to UTC."""
+        if value.tzinfo is None:
+            return value.replace(tzinfo=timezone.utc)
+
+        return value.astimezone(timezone.utc)
+
     def _authority_score(self, evidence: Evidence) -> float:
         authority = (evidence.authority or "unknown").strip().lower()
         return self.AUTHORITY_SCORES.get(authority, 0.3)
@@ -49,19 +58,13 @@ class EvidenceQualityService:
         if reference_time is None:
             return 0.0
 
+        reference_time = self._normalize_datetime(reference_time)
+        as_of = self._normalize_datetime(as_of)
+
         if reference_time > as_of:
             return 0.0
 
-        if reference_time.tzinfo is None:
-            reference_time = reference_time.replace(tzinfo=timezone.utc)
-
-        if as_of.tzinfo is None:
-            as_of = as_of.replace(tzinfo=timezone.utc)
-
-        age_days = max(
-            0,
-            (as_of - reference_time).days,
-        )
+        age_days = max(0, (as_of - reference_time).days)
 
         if age_days <= 30:
             return 1.0
@@ -82,13 +85,15 @@ class EvidenceQualityService:
         evidence: Evidence,
         as_of: datetime,
     ) -> bool:
-        if evidence.observed_at is not None:
-            return evidence.observed_at <= as_of
+        reference_time = evidence.observed_at or evidence.published_at
 
-        if evidence.published_at is not None:
-            return evidence.published_at <= as_of
+        if reference_time is None:
+            return False
 
-        return False
+        reference_time = self._normalize_datetime(reference_time)
+        as_of = self._normalize_datetime(as_of)
+
+        return reference_time <= as_of
 
     def _completeness_score(self, evidence: Evidence) -> float:
         title_score = 1.0 if evidence.title and evidence.title.strip() else 0.0

@@ -1,3 +1,4 @@
+
 from typing import Any, Sequence
 
 from flashrank import Ranker, RerankRequest
@@ -6,7 +7,7 @@ from backend.app.retrieval.models import RetrievalResult
 
 
 class FlashRankReranker:
-    """Rerank retrieved evidence using a FlashRank cross-encoder."""
+    """Rerank retrieved evidence and document chunks using FlashRank."""
 
     DEFAULT_MODEL = "ms-marco-MiniLM-L-12-v2"
 
@@ -19,23 +20,23 @@ class FlashRankReranker:
         self._ranker = ranker
 
     def _get_ranker(self) -> Any:
-        """Initialize the model lazily."""
         if self._ranker is None:
             self._ranker = Ranker(model_name=self.model_name)
-
         return self._ranker
 
     @staticmethod
-    def _document_text(result: RetrievalResult) -> str:
-        evidence = result.evidence
-
-        title = getattr(evidence, "title", None) or ""
-        content = getattr(evidence, "content", "") or ""
+    def _candidate_text(result: RetrievalResult) -> str:
+        title = result.title
+        content = result.content
 
         if title:
             return f"{title}\n\n{content}"
 
         return content
+
+    @staticmethod
+    def _flashrank_id(result: RetrievalResult) -> str:
+        return f"{result.candidate_type}:{result.candidate_id}"
 
     def rerank(
         self,
@@ -44,8 +45,6 @@ class FlashRankReranker:
         *,
         top_k: int = 10,
     ) -> list[RetrievalResult]:
-        """Rerank candidates while preserving original retrieval metadata."""
-
         if top_k <= 0:
             raise ValueError("top_k must be greater than zero")
 
@@ -53,23 +52,37 @@ class FlashRankReranker:
             return []
 
         passages = []
-        results_by_id = {}
+        results_by_id: dict[str, RetrievalResult] = {}
+        legacy_evidence_ids: dict[str, RetrievalResult] = {}
 
         for result in results:
-            evidence_id = str(result.evidence.id)
+            candidate_id = self._flashrank_id(result)
 
-            if evidence_id in results_by_id:
+            if candidate_id in results_by_id:
                 raise ValueError(
-                    f"Duplicate evidence ID in reranking candidates: "
-                    f"{evidence_id}"
+                    f"Duplicate candidate ID in reranking candidates: "
+                    f"{candidate_id}"
                 )
 
-            results_by_id[evidence_id] = result
+            results_by_id[candidate_id] = result
+
+            # Backward compatibility for Evidence-only integrations
+            # and test doubles returning bare Evidence UUIDs.
+            if result.evidence is not None:
+                legacy_id = str(result.evidence.id)
+
+                if legacy_id in legacy_evidence_ids:
+                    raise ValueError(
+                        f"Duplicate evidence ID in reranking candidates: "
+                        f"{legacy_id}"
+                    )
+
+                legacy_evidence_ids[legacy_id] = result
 
             passages.append(
                 {
-                    "id": evidence_id,
-                    "text": self._document_text(result),
+                    "id": candidate_id,
+                    "text": self._candidate_text(result),
                 }
             )
 
@@ -83,19 +96,23 @@ class FlashRankReranker:
         reranked_results = []
 
         for rank, passage in enumerate(ranked_passages[:top_k], start=1):
-            evidence_id = str(passage["id"])
+            candidate_id = str(passage["id"])
 
-            if evidence_id not in results_by_id:
+            original = results_by_id.get(candidate_id)
+
+            if original is None:
+                original = legacy_evidence_ids.get(candidate_id)
+
+            if original is None:
                 raise ValueError(
-                    f"FlashRank returned an unknown evidence ID: "
-                    f"{evidence_id}"
+                    f"FlashRank returned an unknown evidence ID or "
+                    f"candidate ID: {candidate_id}"
                 )
-
-            original = results_by_id[evidence_id]
 
             reranked_results.append(
                 RetrievalResult(
                     evidence=original.evidence,
+                    document_chunk=original.document_chunk,
                     score=original.score,
                     source="hybrid_reranked",
                     rank=rank,
