@@ -1,11 +1,22 @@
 
+"use client";
+
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
+import { useTheme } from "@/components/theme/ThemeProvider";
 
 function BrandMark() {
+  const { theme } = useTheme();
+
+  const logo =
+    theme === "dark"
+      ? "/brand/traceledger-symbol-dark.svg"
+      : "/brand/traceledger-symbol-light.svg";
+
   return (
     <div className="sidebar-logo" aria-label="TraceLedger">
-      TL
+      <img src={logo} alt="" aria-hidden="true" />
     </div>
   );
 }
@@ -15,6 +26,27 @@ function Icon({ children }: { children: ReactNode }) {
 }
 
 export default function Sidebar() {
+  const pathname = usePathname();
+
+  const isActive = (href: string) => {
+  if (href === "/") {
+    return pathname === "/";
+  }
+
+  if (href === "/investigations") {
+    return (
+      pathname === "/investigations" ||
+      (pathname.startsWith("/investigations/") &&
+        pathname !== "/investigations/new")
+    );
+  }
+
+    return pathname === href || pathname.startsWith(`${href}/`);
+  };
+
+  const navClass = (href: string) =>
+    `sidebar-nav-item${isActive(href) ? " active" : ""}`;
+
   return (
     <aside className="sidebar">
       <Link href="/" className="sidebar-brand">
@@ -23,37 +55,58 @@ export default function Sidebar() {
       </Link>
 
       <nav className="sidebar-nav" aria-label="Main navigation">
-        <Link href="/" className="sidebar-nav-item active">
+        <Link
+          href="/"
+          className={navClass("/")}
+          aria-current={isActive("/") ? "page" : undefined}
+        >
           <Icon>⌂</Icon>
           <span>Dashboard</span>
         </Link>
 
-        <Link href="/investigations" className="sidebar-nav-item">
+        <Link
+          href="/investigations"
+          className={navClass("/investigations")}
+          aria-current={isActive("/investigations") ? "page" : undefined}
+        >
           <Icon>◈</Icon>
           <span>Investigations</span>
         </Link>
 
         <Link
           href="/investigations/new"
-          className="sidebar-nav-item"
+          className={navClass("/investigations/new")}
+          aria-current={isActive("/investigations/new") ? "page" : undefined}
         >
           <Icon>＋</Icon>
           <span>New Investigation</span>
         </Link>
 
-        <Link href="/evidence" className="sidebar-nav-item">
+        <Link
+          href="/evidence"
+          className={navClass("/evidence")}
+          aria-current={isActive("/evidence") ? "page" : undefined}
+        >
           <Icon>◇</Icon>
           <span>Evidence</span>
         </Link>
 
-        <Link href="/evaluation" className="sidebar-nav-item">
+        <Link
+          href="/evaluation"
+          className={navClass("/evaluation")}
+          aria-current={isActive("/evaluation") ? "page" : undefined}
+        >
           <Icon>⌁</Icon>
           <span>Evaluation</span>
         </Link>
       </nav>
 
       <nav className="sidebar-nav" aria-label="Preferences">
-        <Link href="/settings" className="sidebar-nav-item">
+        <Link
+          href="/settings"
+          className={navClass("/settings")}
+          aria-current={isActive("/settings") ? "page" : undefined}
+        >
           <Icon>⚙</Icon>
           <span>Settings</span>
         </Link>

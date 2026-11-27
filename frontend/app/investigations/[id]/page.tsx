@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import { apiGet } from "@/lib/api/client";
+import AddClaimForm from "@/components/investigations/AddClaimForm";
 import type { Claim } from "@/lib/types/claim";
 import type { Evidence } from "@/lib/types/evidence";
 import type { Investigation } from "@/lib/types/investigation";
@@ -40,6 +41,7 @@ export default function InvestigationPage({
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [refreshKey, setRefreshKey] = useState(0);
 
   useEffect(() => {
     async function loadInvestigation() {
@@ -110,7 +112,7 @@ export default function InvestigationPage({
     }
 
     loadInvestigation();
-  }, [params]);
+  }, [params, refreshKey]);
 
   if (loading) {
     return (
@@ -218,12 +220,20 @@ export default function InvestigationPage({
           </span>
         </div>
 
+        <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
+        <AddClaimForm
+          investigationId={investigation.id}
+          onCreated={() => {
+            setRefreshKey((current) => current + 1);
+          }}
+        />
+
         {claims.length === 0 ? (
           <div className="empty-search">
             No claims found for this investigation.
           </div>
         ) : (
-          <div className="claims-list">
+          <div className="claims-list" style={{ marginTop: "24px" }}>
             {claims.map((claim) => {
               const claimData = claimDataById[claim.id];
 
@@ -561,6 +571,7 @@ export default function InvestigationPage({
             })}
           </div>
         )}
+        </div>
       </section>
     </main>
   );

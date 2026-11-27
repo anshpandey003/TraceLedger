@@ -59,7 +59,7 @@ export default function NewInvestigationPage() {
             className="new-investigation-back"
             onClick={() => router.push("/")}
           >
-            <span aria-hidden="true">â†</span>
+            <span aria-hidden="true">←</span>
             <span>Back to workspace</span>
           </button>
 
@@ -185,7 +185,7 @@ export default function NewInvestigationPage() {
                   ) : (
                     <>
                       Create investigation
-                      <span aria-hidden="true">â†’</span>
+
                     </>
                   )}
                 </button>

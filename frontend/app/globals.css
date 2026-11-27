@@ -100,13 +100,16 @@ a {
 .sidebar-logo {
   width: 36px;
   height: 36px;
-  border-radius: 10px;
-  background: #f5f3ee;
-  color: var(--brand);
+  flex-shrink: 0;
   display: grid;
   place-items: center;
-  font-weight: 800;
-  letter-spacing: -0.04em;
+}
+
+.sidebar-logo img {
+  width: 36px;
+  height: 36px;
+  display: block;
+  object-fit: contain;
 }
 
 .sidebar-brand-name {
@@ -471,6 +474,7 @@ a {
    ========================================================= */
 
 .claims-list {
+  margin-top: 18px;
   display: flex;
   flex-direction: column;
   gap: 18px;

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 180" role="img" aria-labelledby="title desc">
+<title id="title">TraceLedger symbol</title><desc id="desc">Three evidence paths converge into a central point, framed by open arcs representing continuity.</desc>
+<g fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M45 48 H83 C103 48 109 72 132 72 H169" stroke="#A9C6B2" stroke-width="10"/>
+  <path d="M28 90 H169" stroke="#F5F3ED" stroke-width="10"/>
+  <path d="M45 132 H83 C103 132 109 108 132 108 H169" stroke="#A9C6B2" stroke-width="10"/>
+  <path d="M111 24 A78 78 0 0 1 184 63" stroke="#F5F3ED" stroke-width="9"/>
+  <path d="M184 117 A78 78 0 0 1 111 156" stroke="#F5F3ED" stroke-width="9"/>
+</g>
+<circle cx="45" cy="48" r="13" fill="#A9C6B2"/>
+<circle cx="28" cy="90" r="13" fill="#F5F3ED"/>
+<circle cx="45" cy="132" r="13" fill="#A9C6B2"/>
+<circle cx="169" cy="90" r="17" fill="none" stroke="#F5F3ED" stroke-width="9"/>
+</svg>
