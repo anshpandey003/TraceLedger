@@ -4,6 +4,9 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     app_name: str = "TraceLedger API"
     app_version: str = "0.1.0"
+    jwt_secret_key: str
+    jwt_algorithm: str = "HS256"
+    access_token_expire_minutes: int = 30
     environment: str = "development"
     database_url: str = (
         "postgresql+psycopg://traceledger:traceledger"

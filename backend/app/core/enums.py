@@ -7,6 +7,11 @@ class InvestigationStatus(StrEnum):
     COMPLETED = "completed"
     FAILED = "failed"
 
+class DocumentProcessingStatus(StrEnum):
+    PENDING = "pending"
+    PROCESSING = "processing"
+    COMPLETED = "completed"
+    FAILED = "failed"
 
 class ClaimStatus(StrEnum):
     PENDING = "pending"

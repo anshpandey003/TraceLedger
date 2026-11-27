@@ -5,8 +5,9 @@ from backend.app.api.investigation_analysis import (
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-
+from backend.app.api.documents import router as documents_router
 from backend.app.api.claims import router as claims_router
+from backend.app.api.auth import router as auth_router
 from backend.app.api.evidence import router as evidence_router
 from backend.app.api.investigations import router as investigations_router
 from backend.app.api.investigation_results import (
@@ -54,6 +55,8 @@ app.include_router(investigation_results_router)
 app.include_router(result_citations_router)
 app.include_router(investigation_runs_router)
 app.include_router(investigation_analysis_router)
+app.include_router(auth_router)
+app.include_router(documents_router)
 
 
 @app.get("/health")

@@ -1,12 +1,18 @@
+
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from backend.app.api.dependencies import (
+    get_current_user,
+    get_owned_claim,
+    get_owned_evidence,
+)
 from backend.app.db.session import get_db
-from backend.app.models.claim import Claim
 from backend.app.models.evidence import Evidence
+from backend.app.models.user import User
 from backend.app.schemas.evidence import EvidenceCreate, EvidenceResponse
 from backend.app.services.embedding_service import EmbeddingService
 
@@ -26,22 +32,11 @@ def create_evidence(
     claim_id: UUID,
     payload: EvidenceCreate,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ) -> EvidenceResponse:
-    claim = db.scalar(
-        select(Claim).where(
-            Claim.id == claim_id,
-        )
-    )
+    get_owned_claim(db, claim_id, current_user.id)
 
-    if claim is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Claim not found",
-        )
-
-    embedding_service = EmbeddingService()
-
-    embedding = embedding_service.embed_document(
+    embedding = EmbeddingService().embed_document(
         title=payload.title,
         content=payload.content,
     )
@@ -65,14 +60,14 @@ def create_evidence(
     return evidence
 
 
-@router.get(
-    "/",
-    response_model=list[EvidenceResponse],
-)
+@router.get("/", response_model=list[EvidenceResponse])
 def list_evidence(
     claim_id: UUID,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ) -> list[Evidence]:
+    get_owned_claim(db, claim_id, current_user.id)
+
     statement = (
         select(Evidence)
         .where(Evidence.claim_id == claim_id)
@@ -82,29 +77,19 @@ def list_evidence(
     return list(db.scalars(statement).all())
 
 
-@router.get(
-    "/{evidence_id}",
-    response_model=EvidenceResponse,
-)
+@router.get("/{evidence_id}", response_model=EvidenceResponse)
 def get_evidence(
     claim_id: UUID,
     evidence_id: UUID,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ) -> EvidenceResponse:
-    statement = select(Evidence).where(
-        Evidence.id == evidence_id,
-        Evidence.claim_id == claim_id,
+    return get_owned_evidence(
+        db,
+        claim_id,
+        evidence_id,
+        current_user.id,
     )
-
-    evidence = db.scalars(statement).first()
-
-    if evidence is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Evidence not found",
-        )
-
-    return evidence
 
 
 @router.delete(
@@ -115,19 +100,14 @@ def delete_evidence(
     claim_id: UUID,
     evidence_id: UUID,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ) -> None:
-    statement = select(Evidence).where(
-        Evidence.id == evidence_id,
-        Evidence.claim_id == claim_id,
+    evidence = get_owned_evidence(
+        db,
+        claim_id,
+        evidence_id,
+        current_user.id,
     )
-
-    evidence = db.scalars(statement).first()
-
-    if evidence is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Evidence not found",
-        )
 
     db.delete(evidence)
     db.commit()

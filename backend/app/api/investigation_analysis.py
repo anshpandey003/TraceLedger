@@ -1,13 +1,18 @@
+
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from backend.app.api.dependencies import (
+    get_current_user,
+    get_owned_result,
+)
 from backend.app.db.session import get_db
 from backend.app.models.contradiction import Contradiction
 from backend.app.models.evidence_analysis import EvidenceAnalysis
-from backend.app.models.investigation_result import InvestigationResult
+from backend.app.models.user import User
 from backend.app.schemas.investigation_analysis import (
     InvestigationAnalysisResponse,
 )
@@ -27,26 +32,14 @@ def get_investigation_analysis(
     claim_id: UUID,
     result_id: UUID,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ) -> InvestigationAnalysisResponse:
-    result = db.scalars(
-        select(InvestigationResult).where(
-            InvestigationResult.id == result_id,
-            InvestigationResult.claim_id == claim_id,
-        )
-    ).first()
-
-    if result is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Investigation result not found",
-        )
+    get_owned_result(db, claim_id, result_id, current_user.id)
 
     evidence_analysis = list(
         db.scalars(
             select(EvidenceAnalysis)
-            .where(
-                EvidenceAnalysis.result_id == result_id,
-            )
+            .where(EvidenceAnalysis.result_id == result_id)
             .order_by(EvidenceAnalysis.created_at.asc())
         ).all()
     )
@@ -54,9 +47,7 @@ def get_investigation_analysis(
     contradictions = list(
         db.scalars(
             select(Contradiction)
-            .where(
-                Contradiction.result_id == result_id,
-            )
+            .where(Contradiction.result_id == result_id)
             .order_by(Contradiction.created_at.asc())
         ).all()
     )

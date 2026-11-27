@@ -1,13 +1,19 @@
+
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from backend.app.api.dependencies import (
+    get_current_user,
+    get_owned_investigation,
+    get_owned_claim,
+)
 from backend.app.core.enums import ClaimStatus
 from backend.app.db.session import get_db
 from backend.app.models.claim import Claim
-from backend.app.models.investigation import Investigation
+from backend.app.models.user import User
 from backend.app.schemas.claim import ClaimCreate, ClaimResponse
 
 
@@ -26,18 +32,13 @@ def create_claim(
     investigation_id: UUID,
     payload: ClaimCreate,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ) -> ClaimResponse:
-    investigation = db.scalar(
-        select(Investigation).where(
-            Investigation.id == investigation_id,
-        )
+    get_owned_investigation(
+        db=db,
+        investigation_id=investigation_id,
+        user_id=current_user.id,
     )
-
-    if investigation is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Investigation not found",
-        )
 
     claim = Claim(
         investigation_id=investigation_id,
@@ -61,7 +62,14 @@ def create_claim(
 def list_claims(
     investigation_id: UUID,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ) -> list[Claim]:
+    get_owned_investigation(
+        db=db,
+        investigation_id=investigation_id,
+        user_id=current_user.id,
+    )
+
     statement = (
         select(Claim)
         .where(Claim.investigation_id == investigation_id)
@@ -79,15 +87,15 @@ def get_claim(
     investigation_id: UUID,
     claim_id: UUID,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ) -> ClaimResponse:
-    statement = select(Claim).where(
-        Claim.id == claim_id,
-        Claim.investigation_id == investigation_id,
+    claim = get_owned_claim(
+        db=db,
+        claim_id=claim_id,
+        user_id=current_user.id,
     )
 
-    claim = db.scalars(statement).first()
-
-    if claim is None:
+    if claim.investigation_id != investigation_id:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Claim not found",

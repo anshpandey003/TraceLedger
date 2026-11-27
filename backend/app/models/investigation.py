@@ -1,20 +1,20 @@
-from datetime import datetime
 
-from backend.app.core.time import utc_now
+from datetime import datetime
 from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
-from datetime import datetime
 
-from sqlalchemy import DateTime, Enum, String, Text
+from sqlalchemy import DateTime, Enum, ForeignKey, String, Text
 from sqlalchemy.dialects.postgresql import UUID as PostgreSQLUUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from backend.app.core.enums import InvestigationStatus
+from backend.app.core.time import utc_now
 from backend.app.db.base import Base
-
 
 if TYPE_CHECKING:
     from backend.app.models.claim import Claim
+    from backend.app.models.user import User
+    from backend.app.models.investigation_document import InvestigationDocument
 
 
 class Investigation(Base):
@@ -24,6 +24,19 @@ class Investigation(Base):
         PostgreSQLUUID(as_uuid=True),
         primary_key=True,
         default=uuid4,
+    )
+
+    document_links: Mapped[list["InvestigationDocument"]] = relationship(
+    "InvestigationDocument",
+    back_populates="investigation",
+    cascade="all, delete-orphan",
+    )
+
+    user_id: Mapped[UUID | None] = mapped_column(
+        PostgreSQLUUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
     )
 
     title: Mapped[str] = mapped_column(
@@ -48,6 +61,16 @@ class Investigation(Base):
         default=InvestigationStatus.PENDING,
     )
 
+    started_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    heartbeat_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
@@ -59,6 +82,11 @@ class Investigation(Base):
         nullable=False,
         default=utc_now,
         onupdate=utc_now,
+    )
+
+    user: Mapped["User | None"] = relationship(
+        "User",
+        back_populates="investigations",
     )
 
     claims: Mapped[list["Claim"]] = relationship(
