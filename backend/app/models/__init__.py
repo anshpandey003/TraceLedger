@@ -10,6 +10,9 @@ from backend.app.models.document import Document
 from backend.app.models.document_version import DocumentVersion
 from backend.app.models.document_chunk import DocumentChunk
 from backend.app.models.investigation_document import InvestigationDocument
+from backend.app.models.conversation import Conversation
+from backend.app.models.chat_message import ChatMessage
+from backend.app.models.chat_message_citation import ChatMessageCitation
 
 __all__ = [
     "Claim",
@@ -24,4 +27,7 @@ __all__ = [
     "DocumentVersion",
     "DocumentChunk",
     "InvestigationDocument",
+    "Conversation",
+    "ChatMessage",
+    "ChatMessageCitation",
 ]

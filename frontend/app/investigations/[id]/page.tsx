@@ -6,6 +6,8 @@ import { useEffect, useState } from "react";
 
 import { apiGet } from "@/lib/api/client";
 import AddClaimForm from "@/components/investigations/AddClaimForm";
+import InvestigationDocuments from "@/components/investigations/InvestigationDocuments";
+import InvestigationChat from "@/components/investigations/InvestigationChat";
 import type { Claim } from "@/lib/types/claim";
 import type { Evidence } from "@/lib/types/evidence";
 import type { Investigation } from "@/lib/types/investigation";
@@ -203,6 +205,13 @@ export default function InvestigationPage({
           </div>
         </div>
       </section>
+
+      <InvestigationDocuments
+        investigationId={investigation.id}
+        disabled={investigation.status.toLowerCase() === "running"}
+      />
+
+      <InvestigationChat investigationId={investigation.id} />
 
       <section className="panel">
         <div className="panel-header">

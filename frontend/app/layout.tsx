@@ -2,6 +2,8 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import { ThemeProvider } from "@/components/theme/ThemeProvider";
+import { AuthProvider } from "@/components/auth/AuthProvider";
+import AuthBoundary from "@/components/auth/AuthBoundary";
 
 export const metadata: Metadata = {
   title: "TraceLedger",
@@ -31,7 +33,7 @@ export default function RootLayout({
   return (
     <html lang="en" suppressHydrationWarning>
       <body>
-        <ThemeProvider>{children}</ThemeProvider>
+        <ThemeProvider><AuthProvider><AuthBoundary>{children}</AuthBoundary></AuthProvider></ThemeProvider>
       </body>
     </html>
   );

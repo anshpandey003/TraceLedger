@@ -10,6 +10,10 @@ from backend.app.api.claims import router as claims_router
 from backend.app.api.auth import router as auth_router
 from backend.app.api.evidence import router as evidence_router
 from backend.app.api.investigations import router as investigations_router
+from backend.app.api.investigation_chat import router as investigation_chat_router
+from backend.app.api.investigation_documents import (
+    router as investigation_documents_router,
+)
 from backend.app.api.investigation_results import (
     router as investigation_results_router,
 )
@@ -49,6 +53,8 @@ app.add_middleware(
 )
 
 app.include_router(investigations_router)
+app.include_router(investigation_chat_router)
+app.include_router(investigation_documents_router)
 app.include_router(claims_router)
 app.include_router(evidence_router)
 app.include_router(investigation_results_router)

@@ -185,6 +185,87 @@ def test_upload_and_list_documents(
     assert "storage_key" not in str(payload)
 
 
+
+def test_upload_identical_content_returns_duplicate(
+    api_client,
+    cleanup_user_data,
+):
+    original = upload_file(api_client)
+    assert original.status_code == 201
+    original_payload = original.json()
+    assert original_payload["upload_status"] == "document_created"
+    assert original_payload["version_number"] == 1
+
+    duplicate = upload_file(api_client)
+    assert duplicate.status_code == 200
+    duplicate_payload = duplicate.json()
+    assert duplicate_payload["upload_status"] == "duplicate"
+    assert duplicate_payload["id"] == original_payload["id"]
+    assert duplicate_payload["version_number"] == 1
+
+    assert api_client.get("/documents").json()["total"] == 1
+
+
+def test_upload_same_content_with_different_filename_creates_document(
+    api_client,
+    cleanup_user_data,
+):
+    original = upload_file(api_client, filename="original.txt")
+    assert original.status_code == 201
+
+    separate = upload_file(api_client, filename="renamed-copy.txt")
+    assert separate.status_code == 201
+    payload = separate.json()
+    assert payload["upload_status"] == "document_created"
+    assert payload["version_number"] == 1
+    assert payload["id"] != original.json()["id"]
+
+    assert api_client.get("/documents").json()["total"] == 2
+
+
+def test_upload_same_filename_with_changed_content_creates_version(
+    api_client,
+    cleanup_user_data,
+):
+    original = upload_file(api_client)
+    assert original.status_code == 201
+
+    updated = upload_file(
+        api_client,
+        filename="traceledger-notes.txt",
+        content=b"Updated evidence content with different bytes. " * 10,
+    )
+    assert updated.status_code == 201
+    payload = updated.json()
+    assert payload["upload_status"] == "version_created"
+    assert payload["version_number"] == 2
+    assert payload["id"] == original.json()["id"]
+
+    detail = api_client.get(f"/documents/{payload['id']}").json()
+    assert [v["version_number"] for v in detail["versions"]] == [1, 2]
+
+
+def test_upload_different_filename_and_content_creates_document(
+    api_client,
+    cleanup_user_data,
+):
+    original = upload_file(api_client)
+    assert original.status_code == 201
+
+    separate = upload_file(
+        api_client,
+        filename="another-document.txt",
+        content=b"A completely separate document with different content. " * 10,
+    )
+    assert separate.status_code == 201
+    payload = separate.json()
+    assert payload["upload_status"] == "document_created"
+    assert payload["version_number"] == 1
+    assert payload["id"] != original.json()["id"]
+
+    assert api_client.get("/documents").json()["total"] == 2
+
+
 def test_get_document_returns_version_history(
     api_client,
     cleanup_user_data,

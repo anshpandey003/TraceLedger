@@ -452,3 +452,129 @@ def test_retrieval_returns_empty_for_invalid_limit(
     )
 
     assert results == []
+
+def test_investigation_retrieval_isolates_document_versions(
+    db: Session,
+):
+    """All retrieval strategies must respect exact attached versions."""
+
+    owner = User(
+        email=f"{uuid4()}@version-isolation-test.com",
+        hashed_password="test-hash",
+        is_active=True,
+    )
+    db.add(owner)
+    db.flush()
+
+    investigation = Investigation(
+        user_id=owner.id,
+        title="Version isolation integration test",
+    )
+    document = Document(
+        user_id=owner.id,
+        name="versioned-refund-policy.txt",
+    )
+    db.add_all([investigation, document])
+    db.flush()
+
+    embedding = [1.0] + [0.0] * 767
+
+    def create_version(number: int, content: str):
+        version = DocumentVersion(
+            document_id=document.id,
+            version_number=number,
+            original_filename="versioned-refund-policy.txt",
+            content_type="text/plain",
+            size_bytes=len(content),
+            sha256=uuid4().hex + uuid4().hex,
+            storage_key=f"version-isolation/{uuid4()}.txt",
+            processing_status=DocumentProcessingStatus.COMPLETED.value,
+        )
+        db.add(version)
+        db.flush()
+
+        chunk = DocumentChunk(
+            document_version_id=version.id,
+            chunk_index=0,
+            content=content,
+            embedding=embedding,
+        )
+        db.add(chunk)
+        db.flush()
+
+        return version, chunk
+
+    version_1, chunk_1 = create_version(
+        1,
+        "Refund policy version one specifies thirty days for refunds.",
+    )
+    version_2, chunk_2 = create_version(
+        2,
+        "Refund policy version two specifies sixty days for refunds.",
+    )
+
+    link_1 = InvestigationDocument(
+        investigation_id=investigation.id,
+        document_version_id=version_1.id,
+    )
+    db.add(link_1)
+    db.flush()
+
+    retriever = PostgreSQLEvidenceRetriever(db)
+    retriever.embedding_service = FakeQueryEmbeddingService()
+
+    retrieval_methods = (
+        retriever.retrieve_chunks_vector,
+        retriever.retrieve_chunks_lexical,
+        retriever.retrieve_chunks_hybrid,
+    )
+
+    def assert_retrieved(expected_ids: set):
+        for retrieve in retrieval_methods:
+            results = retrieve(
+                investigation.id,
+                "refund policy",
+                limit=20,
+            )
+            actual_ids = {
+                result.candidate_id for result in results
+            }
+            assert actual_ids == expected_ids, (
+                f"{retrieve.__name__}: expected {expected_ids}, "
+                f"received {actual_ids}"
+            )
+
+    # State 1: Only version 1 is attached.
+    assert_retrieved({chunk_1.id})
+
+    # State 2: Both versions are attached independently.
+    link_2 = InvestigationDocument(
+        investigation_id=investigation.id,
+        document_version_id=version_2.id,
+    )
+    db.add(link_2)
+    db.flush()
+
+    assert_retrieved({chunk_1.id, chunk_2.id})
+
+    # State 3: Removing version 1 must not affect version 2.
+    db.delete(link_1)
+    db.flush()
+
+    assert_retrieved({chunk_2.id})
+
+    # State 4: A newly uploaded version must not be implicitly attached.
+    _, chunk_3 = create_version(
+        3,
+        "Refund policy version three specifies ninety days for refunds.",
+    )
+
+    assert_retrieved({chunk_2.id})
+    assert chunk_3.id not in {
+        result.candidate_id
+        for result in retriever.retrieve_chunks_hybrid(
+            investigation.id,
+            "refund policy",
+            limit=20,
+        )
+    }

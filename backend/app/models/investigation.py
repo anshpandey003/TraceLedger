@@ -15,6 +15,7 @@ if TYPE_CHECKING:
     from backend.app.models.claim import Claim
     from backend.app.models.user import User
     from backend.app.models.investigation_document import InvestigationDocument
+    from backend.app.models.conversation import Conversation
 
 
 class Investigation(Base):
@@ -30,6 +31,13 @@ class Investigation(Base):
     "InvestigationDocument",
     back_populates="investigation",
     cascade="all, delete-orphan",
+    )
+
+    conversations: Mapped[list["Conversation"]] = relationship(
+        "Conversation",
+        back_populates="investigation",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
     )
 
     user_id: Mapped[UUID | None] = mapped_column(

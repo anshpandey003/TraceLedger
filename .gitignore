@@ -45,3 +45,18 @@ build/
 # Local benchmark outputs
 benchmark*.txt
 evaluation-*.txt
+
+# TraceLedger local data and development artifacts
+backend/.storage/
+*.bak
+benchmark-output.txt
+benchmark_output.txt
+evaluation-benchmark-output.txt
+final_retrieval_context.txt
+investigation_pipeline_context.txt
+migration_preview.sql
+pytest_output.txt
+retrieval_context.txt
+retrieval_integration_context.txt
+retrieval_stage1_context.txt
+traceledger_chat_service_context.txt

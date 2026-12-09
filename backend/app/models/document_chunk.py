@@ -20,6 +20,7 @@ from backend.app.db.base import Base
 if TYPE_CHECKING:
     from backend.app.models.document_version import DocumentVersion
     from backend.app.models.evidence import Evidence
+    from backend.app.models.chat_message_citation import ChatMessageCitation
 
 
 class DocumentChunk(Base):
@@ -102,4 +103,10 @@ class DocumentChunk(Base):
     evidence_references: Mapped[list["Evidence"]] = relationship(
         "Evidence",
         back_populates="source_chunk",
+    )
+
+    chat_citations: Mapped[list["ChatMessageCitation"]] = relationship(
+        "ChatMessageCitation",
+        back_populates="document_chunk",
+        passive_deletes=True,
     )

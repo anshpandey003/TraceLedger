@@ -1,5 +1,6 @@
 
 import logging
+from urllib.parse import quote
 from uuid import UUID
 
 from fastapi import (
@@ -29,6 +30,7 @@ from backend.app.schemas.document import (
     DocumentDetailResponse,
     DocumentListResponse,
     DocumentResponse,
+    DocumentUploadResponse,
     DocumentVersionResponse,
 )
 from backend.app.services.document_ingestion import (
@@ -47,10 +49,11 @@ ingestion_service = DocumentIngestionService()
 
 @router.post(
     "",
-    response_model=DocumentResponse,
+    response_model=DocumentUploadResponse,
     status_code=status.HTTP_201_CREATED,
 )
 async def upload_document(
+    response: Response,
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
@@ -58,12 +61,14 @@ async def upload_document(
     content = await file.read()
 
     try:
-        version = ingestion_service.ingest(
-            db,
-            user_id=current_user.id,
-            filename=file.filename or "",
-            content_type=file.content_type or "application/octet-stream",
-            content=content,
+        document, upload_status, version_number = (
+            ingestion_service.ingest_or_resolve(
+                db,
+                user_id=current_user.id,
+                filename=file.filename or "",
+                content_type=file.content_type or "application/octet-stream",
+                content=content,
+            )
         )
     except DocumentIngestionError as exc:
         raise HTTPException(
@@ -71,15 +76,20 @@ async def upload_document(
             detail=str(exc),
         ) from exc
 
-    document = db.get(Document, version.document_id)
+    response.status_code = (
+        status.HTTP_200_OK
+        if upload_status == "duplicate"
+        else status.HTTP_201_CREATED
+    )
 
-    if document is None:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Document was ingested but could not be retrieved.",
-        )
-
-    return document
+    return {
+        "id": document.id,
+        "name": document.name,
+        "created_at": document.created_at,
+        "updated_at": document.updated_at,
+        "upload_status": upload_status,
+        "version_number": version_number,
+    }
 
 
 @router.get(
@@ -184,6 +194,53 @@ async def upload_document_version(
         ) from exc
 
     return version
+
+
+@router.get(
+    "/{document_id}/versions/{version_id}/content",
+    response_class=Response,
+)
+def get_document_version_content(
+    document_id: UUID,
+    version_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    version = db.scalar(
+        select(DocumentVersion)
+        .join(Document, DocumentVersion.document_id == Document.id)
+        .where(
+            Document.id == document_id,
+            Document.user_id == current_user.id,
+            DocumentVersion.id == version_id,
+        )
+    )
+
+    if version is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Document version not found.",
+        )
+
+    try:
+        content = ingestion_service.storage.read(version.storage_key)
+    except DocumentStorageError as exc:
+        logger.exception("Unable to read document version content.")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Stored document content is unavailable.",
+        ) from exc
+
+    filename = quote(version.original_filename, safe="")
+    return Response(
+        content=content,
+        media_type=version.content_type or "application/octet-stream",
+        headers={
+            "Content-Disposition": f"inline; filename*=UTF-8''{filename}",
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "private, no-store",
+        },
+    )
 
 
 @router.get(

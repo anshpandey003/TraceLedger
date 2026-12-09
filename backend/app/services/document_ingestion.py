@@ -14,6 +14,7 @@ from backend.app.core.time import utc_now
 from backend.app.models.document import Document
 from backend.app.models.document_chunk import DocumentChunk
 from backend.app.models.document_version import DocumentVersion
+from backend.app.models.user import User
 from backend.app.services.document_chunker import DocumentChunker
 from backend.app.services.document_extractor import DocumentExtractor
 from backend.app.services.document_storage import DocumentStorage
@@ -97,6 +98,107 @@ class DocumentIngestionService:
             version=version,
             document_name=filename,
         )
+
+    def ingest_or_resolve(
+        self,
+        db: Session,
+        *,
+        user_id: UUID,
+        filename: str,
+        content_type: str,
+        content: bytes,
+    ) -> tuple[Document, str, int]:
+        """Resolve an upload as a new document, new version, or duplicate."""
+
+        self._validate_upload(filename=filename, content=content)
+        content_hash = hashlib.sha256(content).hexdigest()
+
+        # Serialize upload decisions per user. This prevents concurrent
+        # uploads from creating duplicate documents or versions.
+        user_exists = db.scalar(
+            select(User.id)
+            .where(User.id == user_id)
+            .with_for_update()
+        )
+
+        if user_exists is None:
+            raise DocumentIngestionError("User not found.")
+
+        # Content identity takes precedence over filename identity.
+        duplicate = db.execute(
+            select(DocumentVersion, Document)
+            .join(
+                Document,
+                Document.id == DocumentVersion.document_id,
+            )
+            .where(
+                Document.user_id == user_id,
+                Document.name == filename,
+                DocumentVersion.sha256 == content_hash,
+            )
+            .order_by(
+                DocumentVersion.created_at.desc(),
+                DocumentVersion.id.desc(),
+            )
+        ).first()
+
+        if duplicate is not None:
+            duplicate_version, duplicate_document = duplicate
+            return (
+                duplicate_document,
+                "duplicate",
+                duplicate_version.version_number,
+            )
+
+        # Same filename with changed content means a new version.
+        existing_document = db.execute(
+            select(Document)
+            .where(
+                Document.user_id == user_id,
+                Document.name == filename,
+            )
+            .order_by(
+                Document.updated_at.desc(),
+                Document.id.desc(),
+            )
+            .with_for_update()
+        ).scalar_one_or_none()
+
+        if existing_document is not None:
+            version = self.add_version(
+                db,
+                user_id=user_id,
+                document_id=existing_document.id,
+                filename=filename,
+                content_type=content_type,
+                content=content,
+            )
+
+            document = db.get(Document, existing_document.id)
+            if document is None:
+                raise DocumentIngestionError(
+                    "Document version was created but its document "
+                    "could not be retrieved."
+                )
+
+            return document, "version_created", version.version_number
+
+        # No matching content or filename: create a new logical document.
+        version = self.ingest(
+            db,
+            user_id=user_id,
+            filename=filename,
+            content_type=content_type,
+            content=content,
+        )
+
+        document = db.get(Document, version.document_id)
+        if document is None:
+            raise DocumentIngestionError(
+                "Document was ingested but could not be retrieved."
+            )
+
+        return document, "document_created", version.version_number
 
     def add_version(
         self,

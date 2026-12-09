@@ -2,9 +2,10 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import type { ReactNode } from "react";
 import { useTheme } from "@/components/theme/ThemeProvider";
+import { useAuth } from "@/components/auth/AuthProvider";
 
 function BrandMark() {
   const { theme } = useTheme();
@@ -27,6 +28,13 @@ function Icon({ children }: { children: ReactNode }) {
 
 export default function Sidebar() {
   const pathname = usePathname();
+  const router = useRouter();
+  const { logout } = useAuth();
+
+  function handleLogout() {
+    logout();
+    router.replace("/login");
+  }
 
   const isActive = (href: string) => {
   if (href === "/") {
@@ -83,6 +91,15 @@ export default function Sidebar() {
         </Link>
 
         <Link
+          href="/documents"
+          className={navClass("/documents")}
+          aria-current={isActive("/documents") ? "page" : undefined}
+        >
+          <Icon>▤</Icon>
+          <span>Documents</span>
+        </Link>
+
+        <Link
           href="/evidence"
           className={navClass("/evidence")}
           aria-current={isActive("/evidence") ? "page" : undefined}
@@ -115,6 +132,14 @@ export default function Sidebar() {
       <div className="sidebar-footer">
         <div>Personal Workspace</div>
         <div>Local development</div>
+        <button
+          type="button"
+          className="sidebar-logout"
+          onClick={handleLogout}
+        >
+          <span aria-hidden="true">↪</span>
+          <span>Logout</span>
+        </button>
       </div>
     </aside>
   );

@@ -32,6 +32,11 @@ class DocumentResponse(BaseModel):
     updated_at: datetime
 
 
+class DocumentUploadResponse(DocumentResponse):
+    upload_status: str
+    version_number: int
+
+
 class DocumentDetailResponse(DocumentResponse):
     versions: list[DocumentVersionResponse]
 
