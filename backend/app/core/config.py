@@ -1,3 +1,5 @@
+from typing import Literal
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -13,6 +15,13 @@ class Settings(BaseSettings):
         "@localhost:5432/traceledger"
     )
     gemini_api_key: str
+
+    document_storage_backend: Literal["local", "supabase"] = "local"
+    local_document_storage_dir: str = "backend/.storage/documents"
+
+    supabase_url: str | None = None
+    supabase_secret_key: str | None = None
+    supabase_bucket: str = "documents"
 
     model_config = SettingsConfigDict(
         env_file="backend/.env",

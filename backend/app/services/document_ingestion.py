@@ -17,7 +17,8 @@ from backend.app.models.document_version import DocumentVersion
 from backend.app.models.user import User
 from backend.app.services.document_chunker import DocumentChunker
 from backend.app.services.document_extractor import DocumentExtractor
-from backend.app.services.document_storage import DocumentStorage
+from backend.app.services.document_storage_protocol import DocumentStorageProtocol
+from backend.app.services.document_storage_factory import create_document_storage
 from backend.app.services.embedding_service import EmbeddingService
 
 
@@ -34,13 +35,13 @@ class DocumentIngestionService:
     def __init__(
         self,
         *,
-        storage: DocumentStorage | None = None,
+        storage: DocumentStorageProtocol | None = None,
         extractor: DocumentExtractor | None = None,
         chunker: DocumentChunker | None = None,
         embedding_service: EmbeddingService | None = None,
     ) -> None:
-        self.storage = storage or DocumentStorage(
-            "backend/.storage/documents"
+        self.storage = (
+            storage if storage is not None else create_document_storage()
         )
         self.extractor = extractor or DocumentExtractor()
         self.chunker = chunker or DocumentChunker()
