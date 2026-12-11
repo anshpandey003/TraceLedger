@@ -151,7 +151,7 @@ def test_investigation_persists_analysis_and_result():
         service = InvestigationService(
             db=db,
             verifier=verifier,
-            retriever=PostgreSQLEvidenceRetriever(db),
+            retriever=PostgreSQLEvidenceRetriever(db, embedding_service=FakeQueryEmbeddingService()),
         )
 
         # First execution creates and persists the result.
@@ -390,7 +390,7 @@ def test_concurrent_execution_rejects_second_run(monkeypatch):
             service = InvestigationService(
                 db=session,
                 verifier=FakeVerifier(),
-                retriever=PostgreSQLEvidenceRetriever(session),
+                retriever=PostgreSQLEvidenceRetriever(session, embedding_service=FakeQueryEmbeddingService()),
             )
 
             service.run(investigation_id)
@@ -417,7 +417,7 @@ def test_concurrent_execution_rejects_second_run(monkeypatch):
                 second_service = InvestigationService(
                     db=second_db,
                     verifier=FakeVerifier(),
-                    retriever=PostgreSQLEvidenceRetriever(second_db),
+                    retriever=PostgreSQLEvidenceRetriever(second_db, embedding_service=FakeQueryEmbeddingService()),
                 )
 
                 with pytest.raises(
@@ -655,7 +655,7 @@ def test_uploaded_document_chunk_flows_into_investigation_result(
 
         # Use deterministic embeddings while retaining real PostgreSQL
         # vector and lexical retrieval.
-        retriever = PostgreSQLEvidenceRetriever(db)
+        retriever = PostgreSQLEvidenceRetriever(db, embedding_service=FakeQueryEmbeddingService())
         retriever.embedding_service = FakeQueryEmbeddingService()
 
         verifier = FakeVerifier()
@@ -851,7 +851,7 @@ def test_reranking_failure_marks_investigation_failed():
             with_uploaded_chunk=True,
         )
 
-        retriever = PostgreSQLEvidenceRetriever(db)
+        retriever = PostgreSQLEvidenceRetriever(db, embedding_service=FakeQueryEmbeddingService())
         retriever.embedding_service = FakeQueryEmbeddingService()
 
         service = InvestigationService(
@@ -900,7 +900,7 @@ def test_evidence_admission_failure_marks_investigation_failed():
             with_uploaded_chunk=True,
         )
 
-        retriever = PostgreSQLEvidenceRetriever(db)
+        retriever = PostgreSQLEvidenceRetriever(db, embedding_service=FakeQueryEmbeddingService())
         retriever.embedding_service = FakeQueryEmbeddingService()
 
         service = InvestigationService(
@@ -957,7 +957,7 @@ def test_analysis_failure_rolls_back_admitted_evidence():
             with_uploaded_chunk=True,
         )
 
-        retriever = PostgreSQLEvidenceRetriever(db)
+        retriever = PostgreSQLEvidenceRetriever(db, embedding_service=FakeQueryEmbeddingService())
         retriever.embedding_service = FakeQueryEmbeddingService()
 
         service = InvestigationService(
@@ -1017,7 +1017,7 @@ def test_verification_failure_marks_investigation_failed():
         service = InvestigationService(
             db=db,
             verifier=FailingVerifier(),
-            retriever=PostgreSQLEvidenceRetriever(db),
+            retriever=PostgreSQLEvidenceRetriever(db, embedding_service=FakeQueryEmbeddingService()),
         )
 
         with pytest.raises(

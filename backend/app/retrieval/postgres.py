@@ -36,9 +36,10 @@ class PostgreSQLEvidenceRetriever(EvidenceRetriever):
         *,
         similarity_threshold: float = 0.35,
         rrf_k: int = 60,
+        embedding_service=None,
     ) -> None:
         self.db = db
-        self.embedding_service = EmbeddingService()
+        self.embedding_service = embedding_service or EmbeddingService()
         self.similarity_threshold = similarity_threshold
         self.rrf_k = rrf_k
 
